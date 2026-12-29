@@ -8,14 +8,14 @@ type RideStore = {
   drivers: Map<string, Driver>;
 };
 
-const globalForRideStore = globalThis as typeof globalThis & { motionRideStore?: RideStore };
+const globalForRideStore = globalThis as typeof globalThis & { uberRideStore?: RideStore };
 
-const store: RideStore = globalForRideStore.motionRideStore ?? {
+const store: RideStore = globalForRideStore.uberRideStore ?? {
   rides: new Map<string, Ride>(),
   drivers: new Map(DEMO_DRIVERS.map((driver) => [driver.id, { ...driver }])),
 };
 
-globalForRideStore.motionRideStore = store;
+globalForRideStore.uberRideStore = store;
 
 const terminalStatuses: RideStatus[] = ["COMPLETED", "CANCELLED", "REJECTED", "EXPIRED"];
 const transitions: Record<RideStatus, RideStatus[]> = {

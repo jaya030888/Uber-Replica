@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Motion — City rides, made easy",
-  description: "A thoughtfully simple ride-booking demo for riders and drivers.",
+  title: "Uber — Request a ride",
+  description: "Request a ride, hop in, and go.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

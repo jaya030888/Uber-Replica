@@ -3,7 +3,7 @@ import type { Driver, VehicleType } from "@/lib/ride-types";
 export const DEMO_RIDER = {
   id: "demo-rider-1",
   name: "Jordan Rivera",
-  email: "rider@motion.demo",
+  email: "rider@uber.demo",
   rating: 4.9,
 };
 
@@ -75,7 +75,7 @@ export const DEMO_DRIVERS: Driver[] = [
 ];
 
 export const DEMO_VEHICLES: Record<VehicleType, { label: string; description: string }> = {
-  Economy: { label: "Economy", description: "Affordable, everyday rides" },
-  Comfort: { label: "Comfort", description: "More room to relax" },
-  Premium: { label: "Premium", description: "A premium experience" },
+  Economy: { label: "UberX", description: "Affordable, everyday rides" },
+  Comfort: { label: "Comfort", description: "Newer cars with extra legroom" },
+  Premium: { label: "Uber Black", description: "Premium rides in luxury cars" },
 };

@@ -148,7 +148,7 @@ export default function Home() {
       ridesRef.current = savedRides;
       setRides(savedRides);
       setDrivers(getDemoDriverAvailability());
-      const savedDriverId = window.localStorage.getItem("motion-demo-active-driver-v1");
+      const savedDriverId = window.localStorage.getItem("uber-demo-active-driver-v1");
       if (savedDriverId && DEMO_DRIVERS.some((driver) => driver.id === savedDriverId)) {
         setActiveDriverId(savedDriverId);
       }
@@ -169,7 +169,7 @@ export default function Home() {
     });
     const unsubscribeAvailability = subscribeToDemoAvailability(setDrivers);
     const syncAvailability = (event: StorageEvent) => {
-      if (event.key === "motion-demo-active-driver-v1" && event.newValue
+      if (event.key === "uber-demo-active-driver-v1" && event.newValue
         && DEMO_DRIVERS.some((driver) => driver.id === event.newValue)) {
         setActiveDriverId(event.newValue);
       }
@@ -275,7 +275,7 @@ export default function Home() {
       updateRides((current) => current.map((item) => item.id === ride.id ? updatedRide : item));
       if (status === "COMPLETED") {
         setShowCompletion(true);
-        setMessage("Trip complete. Thanks for riding with Motion.");
+        setMessage("Trip complete. Thanks for riding with Uber.");
       }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Ride status could not be updated.");
@@ -299,7 +299,7 @@ export default function Home() {
 
   const switchDriver = (driverId: string) => {
     setActiveDriverId(driverId);
-    window.localStorage.setItem("motion-demo-active-driver-v1", driverId);
+    window.localStorage.setItem("uber-demo-active-driver-v1", driverId);
   };
 
   const localPickupTimeMinimum = (offsetMinutes = 1) => {
@@ -367,9 +367,8 @@ export default function Home() {
   return (
     <main className="app-shell">
       <header className="topbar">
-        <button className="brand" onClick={() => switchMode("rider")} aria-label="Motion home">
-          <span className="brand-mark">m</span>
-          <span>motion</span>
+        <button className="brand" onClick={() => switchMode("rider")} aria-label="Uber home">
+          <span>Uber</span>
         </button>
         <div className="topbar-center">
           <nav className="header-nav" aria-label="Main navigation">
@@ -401,9 +400,9 @@ export default function Home() {
 
           {mode === "rider" && (
             <section className="panel-content">
-              <div className="panel-eyebrow">RIDER · CHENNAI</div>
-              <h1>{riderTab === "activity" ? "Your rides" : activeRide ? "Your ride" : showCompletion ? "Trip complete" : "Request a ride"}</h1>
-              <p className="panel-subtitle">{riderTab === "activity" ? "Your recent trips, all in one place." : activeRide ? "Your driver and trip details, in real time." : showCompletion ? "Thanks for riding with Motion. Your receipt is ready." : "Everyday rides, on your schedule."}</p>
+              <div className="panel-eyebrow">UBER · CHENNAI</div>
+              <h1>{riderTab === "activity" ? "Your trips" : activeRide ? "Your ride" : showCompletion ? "Trip complete" : "Get a ride"}</h1>
+              <p className="panel-subtitle">{riderTab === "activity" ? "Your recent trips, all in one place." : activeRide ? "Your driver and trip details, in real time." : showCompletion ? "Thanks for riding with Uber. Your receipt is ready." : "Request a ride, hop in, and go."}</p>
               <div className="rider-tabs">
                 <button className={riderTab === "ride" ? "active" : ""} disabled={Boolean(activeRide)} onClick={() => setRiderTab("ride")}>{activeRide ? "Current ride" : "Book a ride"}</button>
                 <button className={riderTab === "activity" ? "active" : ""} onClick={() => setRiderTab("activity")}>Activity <span>{recentRides.length || ""}</span></button>
@@ -511,7 +510,7 @@ export default function Home() {
                             </button>
                           ))}
                         </div>
-                        <button className="primary-button" onClick={startRide} disabled={isBusy}>{isBusy ? "Requesting…" : `Request ${selectedVehicle}`} <Icon name="arrow" size={18} /></button>
+                        <button className="primary-button" onClick={startRide} disabled={isBusy}>{isBusy ? "Requesting…" : `Request ${DEMO_VEHICLES[selectedVehicle].label}`} <Icon name="arrow" size={18} /></button>
                         <button className="secondary-button" onClick={() => setQuotes(null)}>Edit trip</button>
                       </>
                     )}
@@ -580,7 +579,7 @@ export default function Home() {
 
           {mode === "overview" && (
             <section className="panel-content overview-panel">
-              <div className="panel-eyebrow">MOTION · HACKATHON DEMO</div>
+              <div className="panel-eyebrow">UBER · RIDE LIFECYCLE</div>
               <h1>One trip. Two sides.</h1>
               <p className="panel-subtitle">A working ride lifecycle, shared between rider and driver.</p>
               <div className="overview-live"><span className="demo-indicator"><span /> LOCAL DEMO SYNC</span><p>Rider and driver tabs communicate through browser storage and polling. This is a demo transport—not production realtime.</p></div>
@@ -596,7 +595,7 @@ export default function Home() {
           {message && mode !== "rider" && <div className="success-banner" role="status">{message}</div>}
         </aside>
         <section className="map-section" aria-label="Map and trip route">
-          <RideMap pickup={tripPoints[0]} destination={tripPoints[1]} centerSignal={centerSignal} showRoute={Boolean(currentRide || quotes || driverRide || incomingRide)} />
+          <RideMap pickup={tripPoints[0]} destination={tripPoints[1]} centerSignal={centerSignal} showRoute={Boolean(currentRide || quotes || driverRide || incomingRide || pickup.label !== destination.label)} drivers={drivers} />
           <div className="map-location-label"><span className="map-location-dot" /><div><strong>Chennai, India</strong><span>OpenStreetMap · Demo locations</span></div></div>
           <div className="map-top-right"><button onClick={() => setCenterSignal((signal) => signal + 1)}><Icon name="pin" size={16} /> Center map</button></div>
           <div className="map-bottom-note"><span className="map-legend-line" /> Route preview <span className="map-note-divider" /> <Icon name="clock" size={14} /> {farePreview.minutes} min <span className="map-note-divider" /> {farePreview.distanceKm.toFixed(1)} km</div>
@@ -608,8 +607,8 @@ export default function Home() {
         <div className="modal-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}>
           <section className="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
             <button className="modal-close" onClick={() => setAuthOpen(false)} aria-label="Close"><Icon name="close" size={19} /></button>
-            <div className="panel-eyebrow">WELCOME TO MOTION</div>
-            <h2 id="auth-title">{authVariant === "signup" ? "Create your account." : authName ? `Welcome, ${authName.split(" ")[0]}` : "Your city, in motion."}</h2>
+            <div className="panel-eyebrow">WELCOME TO UBER</div>
+            <h2 id="auth-title">{authVariant === "signup" ? "Create your Uber account" : authName ? `Welcome, ${authName.split(" ")[0]}` : "Sign in to Uber"}</h2>
             <p>{authVariant === "signup" ? "Create an account to get moving." : "Sign in to book a ride or pick up where you left off."}</p>
             <div className="auth-role-switch"><button className={authRole === "rider" ? "selected" : ""} onClick={() => setAuthRole("rider")}>Rider</button><button className={authRole === "driver" ? "selected" : ""} onClick={() => setAuthRole("driver")}>Driver</button></div>
             {authVariant === "signup" && <label className="auth-field">Name<input value={authName} onChange={(event) => setAuthName(event.target.value)} placeholder={authRole === "rider" ? "Jordan Rivera" : "Maya Chen"} /></label>}
@@ -617,7 +616,7 @@ export default function Home() {
             <label className="auth-field">Password<input type="password" value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} placeholder="At least 8 characters" /></label>
             {authError && <p className="auth-error" role="alert">{authError}</p>}
             <button className="primary-button" onClick={continueDemoSignIn}>{authVariant === "signup" ? "Create account" : "Sign in"} <Icon name="arrow" size={18} /></button>
-            <button className="auth-mode-link" onClick={() => { setAuthVariant(authVariant === "login" ? "signup" : "login"); setAuthError(""); }}>{authVariant === "signup" ? "Already have an account? Sign in" : "New to Motion? Create an account"}</button>
+            <button className="auth-mode-link" onClick={() => { setAuthVariant(authVariant === "login" ? "signup" : "login"); setAuthError(""); }}>{authVariant === "signup" ? "Already have an account? Sign in" : "New to Uber? Create an account"}</button>
             <div className="auth-demo"><span>QUICK ACCESS</span><button onClick={() => { setAuthRole("rider"); setAuthOpen(false); switchMode("rider"); }}>Demo Rider <Icon name="arrow" size={14} /></button><button onClick={() => { setAuthRole("driver"); setAuthOpen(false); switchMode("driver"); }}>Demo Driver <Icon name="arrow" size={14} /></button></div>
             <small className="auth-footnote">Demo sign-in is local to this prototype. Add Supabase credentials to enable managed authentication.</small>
           </section>

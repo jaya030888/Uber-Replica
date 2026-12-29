@@ -1,7 +1,7 @@
 import type { Ride } from "@/lib/ride-types";
 
-export const DEMO_RIDE_STORAGE_KEY = "motion-demo-rides-v1";
-export const DEMO_DRIVER_ONLINE_KEY = "motion-demo-driver-online-v1";
+export const DEMO_RIDE_STORAGE_KEY = "uber-demo-rides-v1";
+export const DEMO_DRIVER_ONLINE_KEY = "uber-demo-driver-online-v1";
 
 export function readDemoRides(): Ride[] {
   try {

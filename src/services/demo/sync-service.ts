@@ -8,7 +8,7 @@ import {
 } from "@/lib/services/demo-realtime-service";
 import type { Driver } from "@/lib/ride-types";
 
-const AVAILABILITY_KEY = "motion-demo-driver-availability-v1";
+const AVAILABILITY_KEY = "uber-demo-driver-availability-v1";
 
 export { DEMO_DRIVER_ONLINE_KEY, readDemoRides, saveDemoRides, subscribeToDemoRideUpdates };
 
