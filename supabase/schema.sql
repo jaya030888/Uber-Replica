@@ -64,6 +64,7 @@ create table public.rides (
   final_fare numeric(10, 2) check (final_fare >= 0),
   distance_km numeric(8, 2) not null check (distance_km >= 0),
   status public.ride_status not null default 'REQUESTED',
+  scheduled_pickup_at timestamptz,
   requested_at timestamptz not null default now(),
   accepted_at timestamptz,
   started_at timestamptz,

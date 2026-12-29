@@ -58,6 +58,7 @@ export function createRide(input: {
   pickup: Ride["pickup"];
   destination: Ride["destination"];
   vehicleType: VehicleType;
+  scheduledPickupAt?: string | null;
 }) {
   if (input.pickup.address === input.destination.address) {
     throw new RideServiceError("Pickup and destination must be different.");
@@ -82,6 +83,7 @@ export function createRide(input: {
     distanceKm,
     durationMinutes,
     etaMinutes: Math.max(2, Math.round(nearestDriver.distanceKm * 3)),
+    scheduledPickupAt: input.scheduledPickupAt ?? null,
     status: "REQUESTED",
     createdAt: now,
     updatedAt: now,

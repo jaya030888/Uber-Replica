@@ -19,6 +19,8 @@ export async function POST(request: Request) {
       typeof body.riderId !== "string" || !body.riderId
       || !validLocation(body.pickup) || !validLocation(body.destination)
       || !vehicleTypes.includes(body.vehicleType)
+      || (body.scheduledPickupAt !== undefined && body.scheduledPickupAt !== null
+        && (typeof body.scheduledPickupAt !== "string" || !Number.isFinite(Date.parse(body.scheduledPickupAt))))
     ) {
       return NextResponse.json({ error: "Rider, valid pickup and destination, and vehicle type are required." }, { status: 400 });
     }

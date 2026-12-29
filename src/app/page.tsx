@@ -1,30 +1,34 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  Driver,
   Ride,
   RideStatus,
   VehicleType,
 } from "@/lib/ride-types";
-import { DEMO_DRIVERS, DEMO_LOCATIONS } from "@/lib/demo-data";
-import { getDemoFare } from "@/lib/services/fare-estimation-service";
+import { DATA_MODE } from "@/config/data-mode";
+import { DEMO_DRIVERS, DEMO_LOCATIONS, DEMO_RIDER, DEMO_VEHICLES } from "@/services/demo/data";
+import { getDemoFare } from "@/services/demo/fare-service";
 import { validateDemoAuth, type DemoAuthRole, type DemoAuthVariant } from "@/lib/services/auth-service";
 import { getCurrentBrowserLocation } from "@/lib/services/location-service";
 import {
-  DEMO_DRIVER_ONLINE_KEY,
+  getDemoDriverAvailability,
   readDemoRides,
   saveDemoRides,
-  setDemoDriverAvailability,
+  setDemoDriverAvailabilityForId,
+  subscribeToDemoAvailability,
   subscribeToDemoRideUpdates,
-} from "@/lib/services/demo-realtime-service";
+} from "@/services/demo/sync-service";
+import { rideDataService } from "@/services/ride-data";
 
 const RideMap = dynamic(() => import("@/components/RideMap"), {
   ssr: false,
   loading: () => <div className="map-loading">Loading map…</div>,
 });
 
-const RIDER_ID = "demo-rider-1";
+const RIDER_ID = DEMO_RIDER.id;
 const DRIVER_ID = "demo-driver-1";
 
 type ViewMode = "rider" | "driver" | "overview";
@@ -115,12 +119,15 @@ export default function Home() {
   const [mode, setMode] = useState<ViewMode>("rider");
   const [riderTab, setRiderTab] = useState<RiderTab>("ride");
   const [rides, setRides] = useState<Ride[]>([]);
+  const [drivers, setDrivers] = useState<Driver[]>(DEMO_DRIVERS);
+  const [activeDriverId, setActiveDriverId] = useState(DRIVER_ID);
   const [pickup, setPickup] = useState<LocationChoice>(DEMO_LOCATIONS[0]);
   const [destination, setDestination] = useState<LocationChoice>(DEMO_LOCATIONS[1]);
+  const [pickupTiming, setPickupTiming] = useState<"now" | "later">("now");
+  const [scheduledPickupAt, setScheduledPickupAt] = useState("");
   const [selectedVehicle, setSelectedVehicle] = useState<VehicleType>("Economy");
   const [quotes, setQuotes] = useState<Record<VehicleType, number> | null>(null);
   const [isEstimating, setIsEstimating] = useState(false);
-  const [online, setOnline] = useState(true);
   const [isBusy, setIsBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -133,32 +140,45 @@ export default function Home() {
   const [authError, setAuthError] = useState("");
   const [showCompletion, setShowCompletion] = useState(false);
   const [centerSignal, setCenterSignal] = useState(0);
+  const ridesRef = useRef<Ride[]>([]);
 
   useEffect(() => {
     const hydrate = window.requestAnimationFrame(() => {
-      setRides(readDemoRides());
-      setOnline(window.localStorage.getItem(DEMO_DRIVER_ONLINE_KEY) !== "false");
+      const savedRides = readDemoRides();
+      ridesRef.current = savedRides;
+      setRides(savedRides);
+      setDrivers(getDemoDriverAvailability());
+      const savedDriverId = window.localStorage.getItem("motion-demo-active-driver-v1");
+      if (savedDriverId && DEMO_DRIVERS.some((driver) => driver.id === savedDriverId)) {
+        setActiveDriverId(savedDriverId);
+      }
       const queryMode = new URLSearchParams(window.location.search).get("mode");
       if (queryMode === "driver" || queryMode === "overview" || queryMode === "rider") {
         setMode(queryMode);
       }
     });
     const unsubscribe = subscribeToDemoRideUpdates((nextRides) => {
-      setRides((current) => {
-        if (current.some((ride) => rideIsActive(ride) && ride.riderId === RIDER_ID)
-          && nextRides.some((ride) => ride.riderId === RIDER_ID && ride.status === "COMPLETED")) {
-          setShowCompletion(true);
-        }
-        return nextRides;
-      });
+      const previouslyActive = ridesRef.current.some((ride) => rideIsActive(ride) && ride.riderId === RIDER_ID);
+      const activeAfterSync = nextRides.some((ride) => rideIsActive(ride) && ride.riderId === RIDER_ID);
+      const completedThisTrip = ridesRef.current.some((ride) => rideIsActive(ride) && ride.riderId === RIDER_ID
+        && nextRides.some((nextRide) => nextRide.id === ride.id && nextRide.status === "COMPLETED"));
+      ridesRef.current = nextRides;
+      setRides(nextRides);
+      if (activeAfterSync) setShowCompletion(false);
+      else if (previouslyActive && completedThisTrip) setShowCompletion(true);
     });
+    const unsubscribeAvailability = subscribeToDemoAvailability(setDrivers);
     const syncAvailability = (event: StorageEvent) => {
-      if (event.key === DEMO_DRIVER_ONLINE_KEY) setOnline(event.newValue !== "false");
+      if (event.key === "motion-demo-active-driver-v1" && event.newValue
+        && DEMO_DRIVERS.some((driver) => driver.id === event.newValue)) {
+        setActiveDriverId(event.newValue);
+      }
     };
     window.addEventListener("storage", syncAvailability);
     return () => {
       window.cancelAnimationFrame(hydrate);
       unsubscribe();
+      unsubscribeAvailability();
       window.removeEventListener("storage", syncAvailability);
     };
   }, []);
@@ -166,23 +186,39 @@ export default function Home() {
   const updateRides = useCallback((update: (current: Ride[]) => Ride[]) => {
     setRides((current) => {
       const next = update(current);
+      ridesRef.current = next;
       saveDemoRides(next);
       return next;
     });
   }, []);
 
   const activeRide = rides.find((ride) => rideIsActive(ride) && ride.riderId === RIDER_ID);
-  const driverRide = rides.find((ride) => rideIsActive(ride) && ride.driverId === DRIVER_ID);
-  const incomingRide = rides.find(
-    (ride) => ["REQUESTED", "MATCHING"].includes(ride.status) && ride.matchedDriverId === DRIVER_ID,
+  const selectedDriverRide = rides.find((ride) => rideIsActive(ride) && ride.driverId === activeDriverId);
+  const selectedIncomingRide = rides.find(
+    (ride) => ["REQUESTED", "MATCHING"].includes(ride.status) && ride.matchedDriverId === activeDriverId,
   );
+  const firstIncomingRide = rides.find((ride) => ["REQUESTED", "MATCHING"].includes(ride.status));
+  const driverViewId = selectedDriverRide?.driverId
+    ?? selectedIncomingRide?.matchedDriverId
+    ?? firstIncomingRide?.matchedDriverId
+    ?? activeDriverId;
+  const driverRide = rides.find((ride) => rideIsActive(ride) && ride.driverId === driverViewId);
+  const incomingRide = rides.find(
+    (ride) => ["REQUESTED", "MATCHING"].includes(ride.status) && ride.matchedDriverId === driverViewId,
+  );
+  const activeDriver = drivers.find((driver) => driver.id === driverViewId) ?? DEMO_DRIVERS[0];
+  const online = activeDriver.online;
   const recentRides = rides
     .filter((ride) => !rideIsActive(ride))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const driverHistory = recentRides.filter((ride) => ride.driverId === DRIVER_ID && ride.status === "COMPLETED");
+  const driverHistory = recentRides.filter((ride) => ride.driverId === driverViewId && ride.status === "COMPLETED");
   const driverEarnings = 1840 + driverHistory.reduce((sum, ride) => sum + (ride.finalFare ?? ride.estimatedFare), 0);
   const driverTripCount = 6 + driverHistory.length;
   const latestCompletedRide = recentRides.find((ride) => ride.status === "COMPLETED" && ride.riderId === RIDER_ID);
+  const riderMatchedRide = activeRide ?? latestCompletedRide;
+  const riderMatchedDriver = riderMatchedRide
+    ? drivers.find((driver) => driver.id === (riderMatchedRide.driverId ?? riderMatchedRide.matchedDriverId)) ?? DEMO_DRIVERS[0]
+    : DEMO_DRIVERS[0];
 
   const farePreview = useMemo(
     () => getDemoFare(pickup, destination, selectedVehicle),
@@ -194,23 +230,7 @@ export default function Home() {
     setMessage("");
     setIsEstimating(true);
     try {
-      const result = await Promise.all(
-        (["Economy", "Comfort", "Premium"] as VehicleType[]).map(async (vehicle) => {
-          const response = await fetch("/api/fare/estimate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              pickup: { lat: pickup.lat, lng: pickup.lng },
-              destination: { lat: destination.lat, lng: destination.lng },
-              vehicleType: vehicle,
-            }),
-          });
-          const body = await response.json();
-          if (!response.ok) throw new Error(body.error ?? "Fare estimate failed.");
-          return [vehicle, body.fare as number] as const;
-        }),
-      );
-      setQuotes(Object.fromEntries(result) as Record<VehicleType, number>);
+      setQuotes(await rideDataService.estimateFares(pickup, destination));
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not estimate fare.");
     } finally {
@@ -221,27 +241,22 @@ export default function Home() {
   const startRide = async () => {
     setError("");
     setMessage("");
+    if (pickupTiming === "later"
+      && (!scheduledPickupAt || new Date(scheduledPickupAt).getTime() < Date.now() + 60_000)) {
+      setError("Choose a pickup time at least one minute in the future.");
+      return;
+    }
     setIsBusy(true);
     try {
-      const driverResponse = await fetch(`/api/drivers/available?lat=${pickup.lat}&lng=${pickup.lng}`);
-      const driverBody = await driverResponse.json();
-      if (!driverResponse.ok) throw new Error(driverBody.error ?? "Could not find nearby drivers.");
-      if (!Array.isArray(driverBody.drivers) || driverBody.drivers.length === 0) {
-        throw new Error("No drivers are available nearby. Try again when a driver is online.");
-      }
-      const response = await fetch("/api/rides", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          riderId: RIDER_ID,
-          pickup: { address: pickup.label, lat: pickup.lat, lng: pickup.lng },
-          destination: { address: destination.label, lat: destination.lat, lng: destination.lng },
-          vehicleType: selectedVehicle,
-        }),
+      const availableDrivers = await rideDataService.getAvailableDrivers(pickup);
+      if (availableDrivers.length === 0) throw new Error("No drivers are available nearby. Try again when a driver is online.");
+      const ride = await rideDataService.createRide({
+        riderId: RIDER_ID,
+        pickup: { address: pickup.label, lat: pickup.lat, lng: pickup.lng },
+        destination: { address: destination.label, lat: destination.lat, lng: destination.lng },
+        vehicleType: selectedVehicle,
+        scheduledPickupAt: pickupTiming === "later" ? new Date(scheduledPickupAt).toISOString() : null,
       });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error ?? "Ride request could not be created.");
-      const ride = body.ride as Ride;
       setShowCompletion(false);
       updateRides((current) => [ride, ...current.filter((item) => item.id !== ride.id)]);
     } catch (requestError) {
@@ -256,14 +271,8 @@ export default function Home() {
     setMessage("");
     setIsBusy(true);
     try {
-      const response = await fetch(`/api/rides/${ride.id}/status`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status, ...(driverId ? { driverId } : {}) }),
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error ?? "Ride status could not be updated.");
-      updateRides((current) => current.map((item) => item.id === ride.id ? body.ride as Ride : item));
+      const updatedRide = await rideDataService.updateRideStatus(ride.id, status, driverId);
+      updateRides((current) => current.map((item) => item.id === ride.id ? updatedRide : item));
       if (status === "COMPLETED") {
         setShowCompletion(true);
         setMessage("Trip complete. Thanks for riding with Motion.");
@@ -277,27 +286,26 @@ export default function Home() {
 
   const toggleOnline = async () => {
     const next = !online;
-    setOnline(next);
-    setDemoDriverAvailability(next);
+    setDrivers((current) => current.map((driver) => driver.id === driverViewId ? { ...driver, online: next } : driver));
+    if (DATA_MODE === "demo") setDemoDriverAvailabilityForId(driverViewId, next);
     setError("");
     try {
-      const response = await fetch("/api/drivers/location", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          driverId: DRIVER_ID,
-          lat: DEMO_DRIVERS[0].location.lat,
-          lng: DEMO_DRIVERS[0].location.lng,
-          available: next,
-        }),
-      });
-      if (!response.ok) {
-        const body = await response.json();
-        throw new Error(body.error ?? "Could not update availability.");
-      }
+      await rideDataService.setDriverOnline(driverViewId, activeDriver.location, next);
     } catch (requestError) {
+      setDrivers((current) => current.map((driver) => driver.id === driverViewId ? { ...driver, online } : driver));
       setError(requestError instanceof Error ? requestError.message : "Could not update availability.");
     }
+  };
+
+  const switchDriver = (driverId: string) => {
+    setActiveDriverId(driverId);
+    window.localStorage.setItem("motion-demo-active-driver-v1", driverId);
+  };
+
+  const localPickupTimeMinimum = (offsetMinutes = 1) => {
+    const min = new Date(Date.now() + offsetMinutes * 60_000);
+    min.setMinutes(min.getMinutes() - min.getTimezoneOffset());
+    return min.toISOString().slice(0, 16);
   };
 
   const setLocation = (field: "pickup" | "destination", value: string) => {
@@ -364,17 +372,20 @@ export default function Home() {
           <span>motion</span>
         </button>
         <div className="topbar-center">
-          <span className="demo-indicator"><span /> DEMO MODE</span>
-          <span className="topbar-divider" />
-          <span className="sync-note">Local browser sync</span>
+          <nav className="header-nav" aria-label="Main navigation">
+            <button className={mode === "rider" ? "active" : ""} onClick={() => switchMode("rider")}>Ride</button>
+            <button className={mode === "driver" ? "active" : ""} onClick={() => switchMode("driver")}>Drive</button>
+            <button className={riderTab === "activity" ? "active" : ""} onClick={() => { switchMode("rider"); setRiderTab("activity"); }}>Activity</button>
+          </nav>
+          <span className="demo-indicator"><span /> {DATA_MODE === "demo" ? "DEMO DATA" : "API DATA"}</span>
         </div>
         <div className="topbar-actions">
           <button className="open-tab-button" onClick={() => openOtherTab(mode === "driver" ? "rider" : "driver")}>
             Open {mode === "driver" ? "rider" : "driver"} tab <Icon name="arrow" size={16} />
           </button>
           <button className="profile-button" onClick={() => { setAuthRole(mode === "driver" ? "driver" : "rider"); setAuthVariant("login"); setAuthError(""); setAuthOpen(true); }}>
-            <span className="avatar">{mode === "driver" ? "MC" : "JR"}</span>
-            <span className="profile-name">{mode === "driver" ? "Maya Chen" : "Jordan Rivera"}</span>
+            <span className="avatar">{mode === "driver" ? activeDriver.name.split(" ").map((part) => part[0]).join("") : "JR"}</span>
+            <span className="profile-name">{mode === "driver" ? activeDriver.name : DEMO_RIDER.name}</span>
             <span className="profile-chevron">⌄</span>
           </button>
         </div>
@@ -391,8 +402,8 @@ export default function Home() {
           {mode === "rider" && (
             <section className="panel-content">
               <div className="panel-eyebrow">RIDER · CHENNAI</div>
-              <h1>{riderTab === "activity" ? "Your rides" : showCompletion ? "Trip complete" : activeRide ? "Your ride" : "Where to?"}</h1>
-              <p className="panel-subtitle">{riderTab === "activity" ? "Your recent trips, all in one place." : showCompletion ? "Thanks for riding with Motion. Your receipt is ready." : activeRide ? "Your driver and trip details, in real time." : "Go anywhere, with a little more ease."}</p>
+              <h1>{riderTab === "activity" ? "Your rides" : activeRide ? "Your ride" : showCompletion ? "Trip complete" : "Request a ride"}</h1>
+              <p className="panel-subtitle">{riderTab === "activity" ? "Your recent trips, all in one place." : activeRide ? "Your driver and trip details, in real time." : showCompletion ? "Thanks for riding with Motion. Your receipt is ready." : "Everyday rides, on your schedule."}</p>
               <div className="rider-tabs">
                 <button className={riderTab === "ride" ? "active" : ""} disabled={Boolean(activeRide)} onClick={() => setRiderTab("ride")}>{activeRide ? "Current ride" : "Book a ride"}</button>
                 <button className={riderTab === "activity" ? "active" : ""} onClick={() => setRiderTab("activity")}>Activity <span>{recentRides.length || ""}</span></button>
@@ -418,8 +429,8 @@ export default function Home() {
                   <Stepper status={activeRide.status} />
                   {activeRide.driverId && (
                     <div className="matched-driver">
-                      <div className="driver-avatar">MC</div>
-                      <div className="matched-driver-copy"><strong>Maya Chen <span className="rating">★ 4.98</span></strong><span>Black Subaru Crosstrek · 8ABC123</span></div>
+                      <div className="driver-avatar">{riderMatchedDriver.name.split(" ").map((part) => part[0]).join("")}</div>
+                      <div className="matched-driver-copy"><strong>{riderMatchedDriver.name} <span className="rating">★ {riderMatchedDriver.rating}</span></strong><span>{riderMatchedDriver.vehicleColor} {riderMatchedDriver.vehicle} · {riderMatchedDriver.plate}</span></div>
                       <button className="icon-button" aria-label="Message driver" onClick={() => setMessage("Driver messaging is simulated in this demo.")}>···</button>
                     </div>
                   )}
@@ -428,14 +439,14 @@ export default function Home() {
                     <div className="route-line"><span className="route-dot pickup-dot" /><div><small>Pickup</small><strong>{activeRide.pickup.address}</strong></div></div>
                     <div className="route-line"><span className="route-dot destination-dot" /><div><small>Destination</small><strong>{activeRide.destination.address}</strong></div></div>
                   </div>
-                  <div className="fare-summary"><span>{activeRide.vehicleType} · {activeRide.distanceKm.toFixed(1)} km</span><strong>{formatMoney(activeRide.estimatedFare)}</strong></div>
+                  <div className="fare-summary"><span>{activeRide.scheduledPickupAt ? `Scheduled · ${new Date(activeRide.scheduledPickupAt).toLocaleString()}` : `${activeRide.vehicleType} · ${activeRide.distanceKm.toFixed(1)} km`}</span><strong>{formatMoney(activeRide.estimatedFare)}</strong></div>
                   {["REQUESTED", "MATCHING", "ACCEPTED"].includes(activeRide.status) && <button className="cancel-button" disabled={isBusy} onClick={() => changeStatus(activeRide, "CANCELLED")}>Cancel ride</button>}
                 </div>
               ) : showCompletion && latestCompletedRide ? (
                 <div className="completion-card">
                   <div className="completion-check"><Icon name="check" size={23} /></div>
                   <div className="completion-title">You’ve arrived</div>
-                  <p>Your ride with Maya is complete.</p>
+                  <p>Your ride with {riderMatchedDriver.name} is complete.</p>
                   <div className="completion-route">
                     <span>{latestCompletedRide.pickup.address}</span>
                     <span>{latestCompletedRide.destination.address}</span>
@@ -476,6 +487,14 @@ export default function Home() {
                     }}>
                       <span className="suggestion-spark">✦</span> Popular places <span>Chennai, India</span>
                     </button>
+                    <div className="pickup-timing">
+                      <span className="pickup-timing-label">Pickup time</span>
+                      <div className="pickup-timing-options">
+                        <button className={pickupTiming === "now" ? "selected" : ""} onClick={() => setPickupTiming("now")}><Icon name="clock" size={14} /> Now</button>
+                        <button className={pickupTiming === "later" ? "selected" : ""} onClick={() => { setPickupTiming("later"); if (!scheduledPickupAt) setScheduledPickupAt(localPickupTimeMinimum(60)); }}><Icon name="history" size={14} /> Schedule</button>
+                      </div>
+                      {pickupTiming === "later" && <input aria-label="Scheduled pickup time" type="datetime-local" min={localPickupTimeMinimum()} value={scheduledPickupAt} onChange={(event) => setScheduledPickupAt(event.target.value)} />}
+                    </div>
                     {message && mode === "rider" && <p className="inline-note">{message}</p>}
                     {!quotes ? (
                       <button className="primary-button" onClick={estimateFares} disabled={isEstimating || pickup.label === destination.label}>
@@ -487,7 +506,7 @@ export default function Home() {
                           {(["Economy", "Comfort", "Premium"] as VehicleType[]).map((vehicle, index) => (
                             <button key={vehicle} className={`vehicle-option ${selectedVehicle === vehicle ? "chosen" : ""}`} onClick={() => setSelectedVehicle(vehicle)}>
                               <span className={`vehicle-illustration vehicle-${index}`}><Icon name="car" size={27} /></span>
-                              <span className="vehicle-copy"><strong>{vehicle}</strong><small>{["Affordable, everyday rides", "More room to relax", "A premium experience"][index]}</small></span>
+                              <span className="vehicle-copy"><strong>{DEMO_VEHICLES[vehicle].label}</strong><small>{DEMO_VEHICLES[vehicle].description}</small></span>
                               <span className="vehicle-estimate"><strong>{formatMoney(quotes[vehicle])}</strong><small><Icon name="clock" size={13} /> {farePreview.minutes} min</small></span>
                             </button>
                           ))}
@@ -507,8 +526,13 @@ export default function Home() {
             <section className="panel-content driver-panel">
               <div className="panel-eyebrow">DRIVER · DEMO ACCOUNT</div>
               <div className="driver-profile-card">
-                <div className="driver-profile-top"><div className="driver-avatar large">MC</div><div><h1>Maya Chen</h1><p>★ 4.98 <span>·</span> Driver since 2021</p></div></div>
-                <div className="vehicle-profile"><Icon name="car" size={20} /><div><strong>Subaru Crosstrek</strong><span>Black · 8ABC123</span></div><span className="vehicle-class">COMFORT</span></div>
+                <label className="driver-picker-label">Demo driver profile
+                  <select className="driver-picker" value={driverViewId} onChange={(event) => switchDriver(event.target.value)}>
+                    {drivers.map((driver) => <option key={driver.id} value={driver.id}>{driver.name} · {driver.online ? "Online" : "Offline"}</option>)}
+                  </select>
+                </label>
+                <div className="driver-profile-top"><div className="driver-avatar large">{activeDriver.name.split(" ").map((part) => part[0]).join("")}</div><div><h1>{activeDriver.name}</h1><p>★ {activeDriver.rating} <span>·</span> Demo driver</p></div></div>
+                <div className="vehicle-profile"><Icon name="car" size={20} /><div><strong>{activeDriver.vehicle}</strong><span>{activeDriver.vehicleColor} · {activeDriver.plate}</span></div><span className="vehicle-class">{activeDriver.vehicleType.toUpperCase()}</span></div>
               </div>
               <button className={`availability-toggle ${online ? "is-online" : ""}`} onClick={toggleOnline}>
                 <span className="toggle-knob" />
@@ -525,9 +549,9 @@ export default function Home() {
                     <div className="route-line"><span className="route-dot pickup-dot" /><div><small>Pick up</small><strong>{driverRide.pickup.address}</strong></div></div>
                     <div className="route-line"><span className="route-dot destination-dot" /><div><small>Drop off</small><strong>{driverRide.destination.address}</strong></div></div>
                   </div>
-                  {driverRide.status === "ACCEPTED" && <button className="primary-button" disabled={isBusy} onClick={() => changeStatus(driverRide, "ARRIVING", DRIVER_ID)}>I’m on my way <Icon name="arrow" size={18} /></button>}
-                  {driverRide.status === "ARRIVING" && <button className="primary-button" disabled={isBusy} onClick={() => changeStatus(driverRide, "IN_PROGRESS", DRIVER_ID)}>Start trip <Icon name="arrow" size={18} /></button>}
-                  {driverRide.status === "IN_PROGRESS" && <button className="primary-button" disabled={isBusy} onClick={() => changeStatus(driverRide, "COMPLETED", DRIVER_ID)}>Complete trip <Icon name="check" size={18} /></button>}
+                  {driverRide.status === "ACCEPTED" && <button className="primary-button" disabled={isBusy} onClick={() => changeStatus(driverRide, "ARRIVING", driverViewId)}>I’m on my way <Icon name="arrow" size={18} /></button>}
+                  {driverRide.status === "ARRIVING" && <button className="primary-button" disabled={isBusy} onClick={() => changeStatus(driverRide, "IN_PROGRESS", driverViewId)}>Start trip <Icon name="arrow" size={18} /></button>}
+                  {driverRide.status === "IN_PROGRESS" && <button className="primary-button" disabled={isBusy} onClick={() => changeStatus(driverRide, "COMPLETED", driverViewId)}>Complete trip <Icon name="check" size={18} /></button>}
                 </div>
               ) : incomingRide && online ? (
                 <div className="request-card incoming">
@@ -538,8 +562,8 @@ export default function Home() {
                     <div className="route-line"><span className="route-dot destination-dot" /><div><small>Drop off</small><strong>{incomingRide.destination.address}</strong></div></div>
                   </div>
                   <div className="request-actions">
-                    <button className="reject-button" disabled={isBusy} onClick={() => changeStatus(incomingRide, "REJECTED", DRIVER_ID)}>Decline</button>
-                    <button className="primary-button" disabled={isBusy} onClick={() => changeStatus(incomingRide, "ACCEPTED", DRIVER_ID)}>Accept trip <Icon name="arrow" size={18} /></button>
+                    <button className="reject-button" disabled={isBusy} onClick={() => changeStatus(incomingRide, "REJECTED", driverViewId)}>Decline</button>
+                    <button className="primary-button" disabled={isBusy} onClick={() => changeStatus(incomingRide, "ACCEPTED", driverViewId)}>Accept trip <Icon name="arrow" size={18} /></button>
                   </div>
                 </div>
               ) : <div className="empty-state compact"><Icon name="clock" size={25} /><strong>Waiting for a request</strong><span>Keep this tab open while the rider books.</span><button className="text-button" onClick={() => openOtherTab("rider")}>Open rider experience <Icon name="arrow" size={15} /></button></div>}

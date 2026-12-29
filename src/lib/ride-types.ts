@@ -20,6 +20,14 @@ export interface RideLocation extends Coordinates {
   address: string;
 }
 
+export interface RideRequest {
+  riderId: string;
+  pickup: RideLocation;
+  destination: RideLocation;
+  vehicleType: VehicleType;
+  scheduledPickupAt?: string | null;
+}
+
 export interface Ride {
   id: string;
   riderId: string;
@@ -33,6 +41,7 @@ export interface Ride {
   distanceKm: number;
   durationMinutes: number;
   etaMinutes: number;
+  scheduledPickupAt: string | null;
   status: RideStatus;
   createdAt: string;
   updatedAt: string;
@@ -45,6 +54,7 @@ export interface Driver {
   vehicle: string;
   vehicleColor: string;
   plate: string;
+  vehicleType: VehicleType;
   online: boolean;
   location: Coordinates;
 }
