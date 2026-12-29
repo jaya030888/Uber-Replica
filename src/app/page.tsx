@@ -596,7 +596,7 @@ export default function Home() {
         </aside>
         <section className="map-section" aria-label="Map and trip route">
           <RideMap pickup={tripPoints[0]} destination={tripPoints[1]} centerSignal={centerSignal} showRoute={Boolean(currentRide || quotes || driverRide || incomingRide || pickup.label !== destination.label)} drivers={drivers} />
-          <div className="map-location-label"><span className="map-location-dot" /><div><strong>Chennai, India</strong><span>OpenStreetMap · Demo locations</span></div></div>
+          <div className="map-location-label"><span className="map-location-dot" /><div><strong>Chennai, India</strong><span>Interactive demo map</span></div></div>
           <div className="map-top-right"><button onClick={() => setCenterSignal((signal) => signal + 1)}><Icon name="pin" size={16} /> Center map</button></div>
           <div className="map-bottom-note"><span className="map-legend-line" /> Route preview <span className="map-note-divider" /> <Icon name="clock" size={14} /> {farePreview.minutes} min <span className="map-note-divider" /> {farePreview.distanceKm.toFixed(1)} km</div>
           {showCompletion && <div className="map-complete-badge"><span>✓</span> Trip complete</div>}

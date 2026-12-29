@@ -1,4 +1,4 @@
-import type { Driver, VehicleType } from "@/lib/ride-types";
+import type { Driver, Ride, VehicleType } from "@/lib/ride-types";
 
 export const DEMO_RIDER = {
   id: "demo-rider-1",
@@ -79,3 +79,60 @@ export const DEMO_VEHICLES: Record<VehicleType, { label: string; description: st
   Comfort: { label: "Comfort", description: "Newer cars with extra legroom" },
   Premium: { label: "Uber Black", description: "Premium rides in luxury cars" },
 };
+
+export const DEMO_INITIAL_RIDES: Ride[] = [
+  {
+    id: "demo-ride-seed-1",
+    riderId: "demo-rider-1",
+    matchedDriverId: "demo-driver-1",
+    driverId: "demo-driver-1",
+    pickup: { address: "Chennai Central", lat: 13.0827, lng: 80.2755 },
+    destination: { address: "T. Nagar, Panagal Park", lat: 13.0418, lng: 80.2341 },
+    vehicleType: "Comfort",
+    estimatedFare: 268,
+    finalFare: 268,
+    distanceKm: 7.8,
+    durationMinutes: 30,
+    etaMinutes: 3,
+    scheduledPickupAt: null,
+    status: "COMPLETED",
+    createdAt: "2026-12-28T09:15:00.000Z",
+    updatedAt: "2026-12-28T09:45:00.000Z",
+  },
+  {
+    id: "demo-ride-seed-2",
+    riderId: "demo-rider-1",
+    matchedDriverId: "demo-driver-2",
+    driverId: "demo-driver-2",
+    pickup: { address: "Adyar, Gandhi Nagar", lat: 13.0067, lng: 80.257 },
+    destination: { address: "Phoenix Marketcity", lat: 12.9915, lng: 80.217 },
+    vehicleType: "Economy",
+    estimatedFare: 158,
+    finalFare: 158,
+    distanceKm: 5.7,
+    durationMinutes: 23,
+    etaMinutes: 4,
+    scheduledPickupAt: null,
+    status: "COMPLETED",
+    createdAt: "2026-12-27T17:20:00.000Z",
+    updatedAt: "2026-12-27T17:44:00.000Z",
+  },
+  {
+    id: "demo-ride-seed-3",
+    riderId: "demo-rider-1",
+    matchedDriverId: "demo-driver-3",
+    driverId: "demo-driver-3",
+    pickup: { address: "Marina Beach", lat: 13.05, lng: 80.2824 },
+    destination: { address: "Chennai International Airport", lat: 12.9941, lng: 80.1709 },
+    vehicleType: "Premium",
+    estimatedFare: 794,
+    finalFare: 794,
+    distanceKm: 16.6,
+    durationMinutes: 59,
+    etaMinutes: 5,
+    scheduledPickupAt: null,
+    status: "COMPLETED",
+    createdAt: "2026-12-25T13:10:00.000Z",
+    updatedAt: "2026-12-25T14:08:00.000Z",
+  },
+];
