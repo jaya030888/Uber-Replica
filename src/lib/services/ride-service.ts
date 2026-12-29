@@ -1,4 +1,6 @@
-import { DEMO_DRIVERS, distanceBetween, durationForDistance, estimateFare } from "@/lib/demo-data";
+import { DEMO_DRIVERS } from "@/lib/demo-data";
+import { distanceBetween, durationForDistance, estimateFare } from "@/lib/services/fare-estimation-service";
+import { matchAvailableDrivers } from "@/lib/services/driver-matching-service";
 import type { Coordinates, Driver, Ride, RideStatus, VehicleType } from "@/lib/ride-types";
 
 type RideStore = {
@@ -60,12 +62,17 @@ export function createRide(input: {
   if (input.pickup.address === input.destination.address) {
     throw new RideServiceError("Pickup and destination must be different.");
   }
+  const nearestDriver = nearestAvailableDrivers(input.pickup)[0];
+  if (!nearestDriver) {
+    throw new RideServiceError("No drivers are available nearby.", 409);
+  }
   const distanceKm = distanceBetween(input.pickup, input.destination);
   const durationMinutes = durationForDistance(distanceKm);
   const now = new Date().toISOString();
   const ride: Ride = {
     id: crypto.randomUUID(),
     riderId: input.riderId,
+    matchedDriverId: nearestDriver.id,
     driverId: null,
     pickup: input.pickup,
     destination: input.destination,
@@ -74,7 +81,7 @@ export function createRide(input: {
     finalFare: null,
     distanceKm,
     durationMinutes,
-    etaMinutes: 4,
+    etaMinutes: Math.max(2, Math.round(nearestDriver.distanceKm * 3)),
     status: "REQUESTED",
     createdAt: now,
     updatedAt: now,
@@ -101,6 +108,9 @@ export function updateRideStatus(
   let assignedDriver = ride.driverId;
   if (status === "ACCEPTED") {
     if (!driverId) throw new RideServiceError("A driver ID is required to accept a ride.");
+    if (driverId !== ride.matchedDriverId) {
+      throw new RideServiceError("This ride is matched with another driver.", 403);
+    }
     const driver = store.drivers.get(driverId);
     if (!driver?.online) throw new RideServiceError("This driver is not available.");
     const hasActiveRide = [...store.rides.values()].some(
@@ -110,6 +120,14 @@ export function updateRideStatus(
     );
     if (hasActiveRide) throw new RideServiceError("This driver already has an active ride.", 409);
     assignedDriver = driverId;
+  }
+
+  if (["ARRIVING", "IN_PROGRESS", "COMPLETED"].includes(status)
+    && (!driverId || driverId !== ride.driverId)) {
+    throw new RideServiceError("Only the assigned driver can update this ride.", 403);
+  }
+  if (status === "REJECTED" && driverId !== ride.matchedDriverId) {
+    throw new RideServiceError("Only the matched driver can reject this request.", 403);
   }
 
   if (ride.driverId && driverId && ride.driverId !== driverId) {
@@ -128,8 +146,5 @@ export function updateRideStatus(
 }
 
 export function nearestAvailableDrivers(location: Coordinates) {
-  return listDrivers()
-    .filter((driver) => driver.online)
-    .map((driver) => ({ ...driver, distanceKm: distanceBetween(location, driver.location) }))
-    .sort((a, b) => a.distanceKm - b.distanceKm);
+  return matchAvailableDrivers(listDrivers(), location);
 }

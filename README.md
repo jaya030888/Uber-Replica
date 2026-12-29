@@ -43,7 +43,7 @@ The API validates the allowed next status. A driver cannot accept a ride while a
 
 - **Next.js App Router + TypeScript**: responsive rider, driver, and demo overview interfaces.
 - **API routes**: `POST /api/fare/estimate`, `POST /api/rides`, `GET /api/rides/:rideId`, `PATCH /api/rides/:rideId/status`, `POST /api/drivers/location`, and `GET /api/drivers/available`.
-- **Service modules**: fare calculations, ride lifecycle validation, demo driver availability, and proximity-based matching candidates live in `src/lib`.
+- **Service modules**: `auth-service`, `fare-estimation-service`, `ride-service`, `driver-matching-service`, `location-service`, and `demo-realtime-service` keep authentication validation, fares, lifecycle, nearby-driver matching, coordinate handling, and demo synchronization separate.
 - **Map**: Leaflet with OpenStreetMap tiles. The demo includes Chennai sample locations; browser location permission is not required.
 - **Demo synchronization**: ride data is stored in `localStorage`; the app polls it and listens for storage events so rider/driver tabs in the same browser profile share trip updates. API route state is held in process memory. This is demonstration plumbing, not production-grade realtime or durable storage.
 - **Database**: `supabase/schema.sql` defines the relational PostgreSQL model for users, riders, drivers, vehicles, rides, fare estimates, and driver locations. The prototype does not connect to a Supabase project unless a production integration is added.

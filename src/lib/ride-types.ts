@@ -23,6 +23,7 @@ export interface RideLocation extends Coordinates {
 export interface Ride {
   id: string;
   riderId: string;
+  matchedDriverId: string | null;
   driverId: string | null;
   pickup: RideLocation;
   destination: RideLocation;

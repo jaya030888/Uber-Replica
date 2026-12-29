@@ -19,21 +19,23 @@ const destinationIcon = L.divIcon({
   iconAnchor: [10, 10],
 });
 
-function MapUpdater({ pickup, destination }: { pickup: Coordinates; destination: Coordinates }) {
+function MapUpdater({ pickup, destination, centerSignal }: { pickup: Coordinates; destination: Coordinates; centerSignal: number }) {
   const map = useMap();
   useEffect(() => {
     map.fitBounds([[pickup.lat, pickup.lng], [destination.lat, destination.lng]], { padding: [110, 110], maxZoom: 14 });
-  }, [map, pickup.lat, pickup.lng, destination.lat, destination.lng]);
+  }, [map, pickup.lat, pickup.lng, destination.lat, destination.lng, centerSignal]);
   return null;
 }
 
 export default function RideMap({
   pickup,
   destination,
+  centerSignal,
   showRoute,
 }: {
   pickup: Coordinates;
   destination: Coordinates;
+  centerSignal: number;
   showRoute: boolean;
 }) {
   const center: [number, number] = [(pickup.lat + destination.lat) / 2, (pickup.lng + destination.lng) / 2];
@@ -46,7 +48,7 @@ export default function RideMap({
       {showRoute && <Polyline positions={[[pickup.lat, pickup.lng], [destination.lat, destination.lng]]} pathOptions={{ color: "#111", weight: 4, opacity: 0.78, dashArray: "8 7" }} />}
       <Marker position={[pickup.lat, pickup.lng]} icon={pickupIcon} />
       <Marker position={[destination.lat, destination.lng]} icon={destinationIcon} />
-      <MapUpdater pickup={pickup} destination={destination} />
+      <MapUpdater pickup={pickup} destination={destination} centerSignal={centerSignal} />
     </MapContainer>
   );
 }

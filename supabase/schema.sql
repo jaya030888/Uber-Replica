@@ -50,6 +50,7 @@ create table public.vehicles (
 create table public.rides (
   id uuid primary key default gen_random_uuid(),
   rider_id uuid not null references public.riders (user_id),
+  matched_driver_id uuid references public.drivers (user_id),
   driver_id uuid references public.drivers (user_id),
   vehicle_id uuid references public.vehicles (id),
   pickup_address text not null,
@@ -68,7 +69,13 @@ create table public.rides (
   started_at timestamptz,
   completed_at timestamptz,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  constraint rides_assigned_driver_status_check
+    check (status not in ('ACCEPTED', 'ARRIVING', 'IN_PROGRESS', 'COMPLETED') or driver_id is not null),
+  constraint rides_completed_fare_check
+    check (status <> 'COMPLETED' or final_fare is not null),
+  constraint rides_matched_driver_check
+    check (driver_id is null or driver_id = matched_driver_id)
 );
 
 create table public.fare_estimates (
@@ -96,3 +103,45 @@ create index rides_driver_status_idx on public.rides (driver_id, status);
 create index rides_matching_idx on public.rides (status, requested_at) where status in ('REQUESTED', 'MATCHING');
 create index driver_locations_latest_idx on public.driver_locations (driver_id, recorded_at desc);
 create index fare_estimates_rider_created_idx on public.fare_estimates (rider_id, created_at desc);
+
+create unique index rides_one_active_per_driver_idx
+  on public.rides (driver_id)
+  where driver_id is not null
+    and status in ('ACCEPTED', 'ARRIVING', 'IN_PROGRESS');
+
+create function public.enforce_ride_lifecycle()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.status is distinct from old.status then
+    if not (
+      (old.status = 'REQUESTED' and new.status in ('MATCHING', 'CANCELLED', 'REJECTED', 'EXPIRED'))
+      or (old.status = 'MATCHING' and new.status in ('ACCEPTED', 'CANCELLED', 'REJECTED', 'EXPIRED'))
+      or (old.status = 'ACCEPTED' and new.status in ('ARRIVING', 'CANCELLED'))
+      or (old.status = 'ARRIVING' and new.status in ('IN_PROGRESS', 'CANCELLED'))
+      or (old.status = 'IN_PROGRESS' and new.status = 'COMPLETED')
+    ) then
+      raise exception 'Invalid ride status transition: % -> %', old.status, new.status;
+    end if;
+
+    new.updated_at := now();
+    if new.status = 'ACCEPTED' then new.accepted_at := now(); end if;
+    if new.status = 'IN_PROGRESS' then new.started_at := now(); end if;
+    if new.status = 'COMPLETED' then new.completed_at := now(); end if;
+  end if;
+
+  if new.status in ('ACCEPTED', 'ARRIVING', 'IN_PROGRESS', 'COMPLETED') and new.driver_id is null then
+    raise exception 'An assigned driver is required for this ride status.';
+  end if;
+  if new.status = 'COMPLETED' and new.final_fare is null then
+    raise exception 'A final fare is required to complete a ride.';
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger rides_enforce_lifecycle
+before update on public.rides
+for each row execute function public.enforce_ride_lifecycle();

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createRide, RideServiceError } from "@/lib/services/ride-service";
+import { createRide, RideServiceError, updateRideStatus } from "@/lib/services/ride-service";
 import type { VehicleType } from "@/lib/ride-types";
 
 const vehicleTypes: VehicleType[] = ["Economy", "Comfort", "Premium"];
@@ -22,7 +22,8 @@ export async function POST(request: Request) {
     ) {
       return NextResponse.json({ error: "Rider, valid pickup and destination, and vehicle type are required." }, { status: 400 });
     }
-    const ride = createRide(body as Parameters<typeof createRide>[0]);
+    const requestedRide = createRide(body as Parameters<typeof createRide>[0]);
+    const ride = updateRideStatus(requestedRide.id, "MATCHING");
     return NextResponse.json({ ride }, { status: 201 });
   } catch (error) {
     if (error instanceof RideServiceError) {
